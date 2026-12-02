@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Request Staff Access</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+</head>
+<body>
+    <main class="auth-card auth-card-wide">
+        <p class="eyebrow">STAFF ACCESS</p>
+        <h1>Request an account</h1>
+        <p class="intro">Submit your college details for administrator review. Your account cannot sign in until approved.</p>
+
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+            <div class="notice notice-{{ category }}" role="status">{{ message }}</div>
+        {% endfor %}
+
+        <form method="post" novalidate>
+            {{ form.hidden_tag() }}
+            <div class="form-grid">
+                <div class="field">
+                    {{ form.full_name.label }}
+                    {{ form.full_name(autocomplete="name", placeholder="Full name") }}
+                    {% for error in form.full_name.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                </div>
+                <div class="field">
+                    {{ form.email.label }}
+                    {{ form.email(autocomplete="email", placeholder="name@college.edu") }}
+                    {% for error in form.email.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                </div>
+                <div class="field">
+                    {{ form.phone.label }}
+                    {{ form.phone(autocomplete="tel", placeholder="Phone number") }}
+                    {% for error in form.phone.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                </div>
+                <div class="field">
+                    {{ form.employee_id.label }}
+                    {{ form.employee_id(placeholder="Employee ID") }}
+                    {% for error in form.employee_id.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                </div>
+                <div class="field">
+                    {{ form.department.label }}
+                    {{ form.department(placeholder="Department") }}
+                    {% for error in form.department.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                </div>
+                <div class="field">
+                    {{ form.requested_role.label }}
+                    {{ form.requested_role() }}
+                    {% for error in form.requested_role.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                </div>
+                <div class="field">
+                    {{ form.password.label }}
+                    {{ form.password(autocomplete="new-password", placeholder="At least 12 characters") }}
+                    {% for error in form.password.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                </div>
+                <div class="field">
+                    {{ form.confirm_password.label }}
+                    {{ form.confirm_password(autocomplete="new-password", placeholder="Re-enter password") }}
+                    {% for error in form.confirm_password.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                </div>
+            </div>
+            <button class="primary-button" type="submit">Submit account request</button>
+        </form>
+
+        <p class="form-footer">Already approved? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
+    </main>
+</body>
+</html>

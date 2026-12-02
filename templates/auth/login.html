@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Staff Sign In</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+</head>
+<body>
+    <main class="auth-card">
+        <p class="eyebrow">STAFF ACCESS</p>
+        <h1>Sign in</h1>
+        <p class="intro">Only approved and active staff accounts can sign in.</p>
+
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+            <div class="notice notice-{{ category }}" role="status">{{ message }}</div>
+        {% endfor %}
+
+        <form method="post" novalidate>
+            {{ form.hidden_tag() }}
+            <div class="field">
+                {{ form.email.label }}
+                {{ form.email(autocomplete="username", placeholder="name@college.edu") }}
+                {% for error in form.email.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+            </div>
+            <div class="field">
+                {{ form.password.label }}
+                {{ form.password(autocomplete="current-password", placeholder="Password") }}
+                {% for error in form.password.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+            </div>
+            <button class="primary-button" type="submit">Sign in</button>
+        </form>
+
+        <p class="form-footer">Need staff access? <a href="{{ url_for('auth.request_access') }}">Request an account</a></p>
+    </main>
+</body>
+</html>
