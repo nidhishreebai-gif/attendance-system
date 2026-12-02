@@ -1,4 +1,6 @@
-# Smart Attendance Management System
+# attendance-system
+
+## Smart Attendance Management System
 
 A Flask-based attendance management platform for an engineering college. It
 includes an administrative dashboard and a staff account request and approval
@@ -161,22 +163,3 @@ revision:
 flask --app app db migrate -m "Describe schema change"
 flask --app app db upgrade
 ```
-
-## Run tests
-
-```powershell
-python -m unittest discover -s tests -v
-```
-
-## Database migrations
-
-Flask-Migrate is initialized and ready for the database-model stage. After
-models are added, create and apply migrations with:
-
-```powershell
-flask --app app db init
-flask --app app db migrate -m "Describe schema change"
-flask --app app db upgrade
-```
-
-Do not create a migration until there are database models to track.
