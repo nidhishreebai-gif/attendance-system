@@ -60,6 +60,10 @@ def can_manage_students(user: object) -> bool:
     return has_any_role(user, STUDENT_MANAGEMENT_ROLES)
 
 
+def can_review_staff_requests(user: object) -> bool:
+    return has_any_role(user, APPROVAL_ROLES)
+
+
 def roles_required(*roles: Role):
     allowed_roles = frozenset(roles)
 

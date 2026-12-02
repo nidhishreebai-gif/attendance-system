@@ -28,7 +28,7 @@ protection.
 ├── faculty/               # Faculty package
 ├── instance/              # Local database and instance-only files (not tracked)
 ├── migrations/            # Versioned database schema revisions
-├── models/                # User and staff request models
+├── models/                # User, staff request, and student models
 ├── static/
 │   ├── css/
 │   ├── images/
@@ -107,7 +107,10 @@ are implemented.
 The `/admin/students` route and its URL subtree are guarded server-side. Only
 authenticated accounts with the persisted role `super_admin`, `college_admin`,
 `hod`, `faculty`, or `college_staff` are authorized. Student and anonymous
-requests are denied.
+requests are denied. Authorized staff can add, list, search, edit, and delete
+student records. USNs are normalized to uppercase and protected by a
+case-insensitive database uniqueness constraint. Student create, edit, delete,
+and sign-out forms use CSRF protection.
 
 Staff applicants choose only Faculty, HOD, or College Staff. Requests are
 created as pending, with an inactive account and a Werkzeug password hash.
@@ -119,8 +122,10 @@ verify an applicant's college affiliation before approval.
 
 ## Database migration and first administrator
 
-The initial migration creates the `users` and `staff_requests` tables. After
-setting `SECRET_KEY` and configuring `DATABASE_URL` if needed, apply it:
+The initial migration creates the `users` and `staff_requests` tables; the
+following migration adds the `students` table without removing existing data.
+After setting `SECRET_KEY` and configuring `DATABASE_URL` if needed, apply
+pending migrations:
 
 ```powershell
 flask --app app db upgrade
@@ -156,10 +161,11 @@ commit the session secret, real credentials, or database secrets.
    python -m unittest discover -s tests -v
    ```
 
-When the models change in a later development stage, generate and apply a new
-revision:
+The current Student Management page is available at
+`http://127.0.0.1:5000/admin/students` after an authorized user signs in.
+
+Run the automated application and access-control tests with:
 
 ```powershell
-flask --app app db migrate -m "Describe schema change"
-flask --app app db upgrade
+python -m unittest discover -s tests -v
 ```

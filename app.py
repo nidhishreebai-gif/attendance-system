@@ -11,7 +11,7 @@ from admin import (
 from attendance import attendance_bp
 from auth import auth_bp
 from auth.commands import register_auth_commands
-from auth.permissions import can_manage_students
+from auth.permissions import can_manage_students, can_review_staff_requests
 from config import Config
 from extensions import csrf, db, login_manager, migrate
 from faculty import faculty_bp
@@ -68,6 +68,13 @@ def create_app(test_config=None):
     app.register_blueprint(faculty_bp)
     app.register_blueprint(student_bp)
     app.register_blueprint(attendance_bp)
+
+    @app.context_processor
+    def inject_access_helpers():
+        return {
+            "can_manage_students": can_manage_students,
+            "can_review_staff_requests": can_review_staff_requests,
+        }
 
     if not app.config.get("SECRET_KEY") and not app.testing:
         app.logger.warning(

@@ -7,7 +7,7 @@ from werkzeug.security import check_password_hash
 from app import create_app
 from auth.permissions import AccountStatus, RequestStatus, Role
 from extensions import db, login_manager
-from models import StaffRequest, User
+from models import StaffRequest, Student, User
 
 
 class ApplicationSetupTests(unittest.TestCase):
@@ -120,7 +120,7 @@ class ApplicationSetupTests(unittest.TestCase):
             self.assertEqual(db.engine.dialect.name, "sqlite")
             self.assertEqual(
                 set(inspect(db.engine).get_table_names()),
-                {"users", "staff_requests"},
+                {"users", "staff_requests", "students"},
             )
         self.assertIs(self.app.login_manager, login_manager)
         self.assertEqual(login_manager.login_view, "auth.login")
@@ -378,6 +378,8 @@ class ApplicationSetupTests(unittest.TestCase):
         for path in (
             "/admin/students",
             "/admin/students/api/records",
+            "/admin/students/1/edit",
+            "/admin/students/1/delete",
         ):
             for method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
                 with self.subTest(path=path, method=method):
@@ -399,6 +401,10 @@ class ApplicationSetupTests(unittest.TestCase):
                 db.session.get(User, student_id).role,
                 Role.STUDENT.value,
             )
+        self.assertNotIn(
+            'href="/admin/students"',
+            student_client.get("/admin").get_data(as_text=True),
+        )
 
         self_admin_id = self.create_active_user(
             full_name="Applicant Administrator",
@@ -455,3 +461,197 @@ class ApplicationSetupTests(unittest.TestCase):
                 self.login(client, email, "ActiveAccount123!")
                 response = client.get("/admin/staff-requests")
                 self.assertEqual(response.status_code, expected_status)
+
+    def test_student_management_crud_search_and_duplicate_usn(self):
+        self.create_active_user(
+            full_name="Faculty Manager",
+            email="manager@college.edu",
+            employee_id="manager-001",
+            role=Role.FACULTY,
+        )
+        self.login(self.client, "manager@college.edu", "ActiveAccount123!")
+
+        listing = self.client.get("/admin/students")
+        self.assertEqual(listing.status_code, 200)
+        self.assertIn("No student records yet", listing.get_data(as_text=True))
+        token = self.csrf_token(listing)
+        created = self.client.post(
+            "/admin/students",
+            data={
+                "csrf_token": token,
+                "usn": " abC123 ",
+                "full_name": "Asha Student",
+                "email": "asha@college.edu",
+                "phone_number": "555-0123",
+                "department": "Computing",
+                "semester": "5",
+                "section": "A",
+            },
+        )
+        self.assertEqual(created.status_code, 302)
+
+        with self.app.app_context():
+            student = Student.query.one()
+            student_id = student.id
+            self.assertEqual(student.usn, "ABC123")
+
+        by_usn = self.client.get("/admin/students?q=abc123")
+        by_name = self.client.get("/admin/students?q=asha")
+        self.assertIn("Asha Student", by_usn.get_data(as_text=True))
+        self.assertIn("ABC123", by_name.get_data(as_text=True))
+        self.assertIn("asha@college.edu", by_name.get_data(as_text=True))
+        self.assertIn("Computing", by_name.get_data(as_text=True))
+
+        duplicate_token = self.csrf_token(self.client.get("/admin/students"))
+        duplicate = self.client.post(
+            "/admin/students",
+            data={
+                "csrf_token": duplicate_token,
+                "usn": "abc123",
+                "full_name": "Duplicate Student",
+            },
+        )
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertIn(
+            "A student with this USN already exists.",
+            duplicate.get_data(as_text=True),
+        )
+
+        edit_page = self.client.get(f"/admin/students/{student_id}/edit")
+        self.assertEqual(edit_page.status_code, 200)
+        edit_token = self.csrf_token(edit_page)
+        updated = self.client.post(
+            f"/admin/students/{student_id}/edit",
+            data={
+                "csrf_token": edit_token,
+                "usn": "ABC123",
+                "full_name": "Asha Updated",
+                "email": "asha.updated@college.edu",
+                "phone_number": "555-0456",
+                "department": "Engineering",
+                "semester": "6",
+                "section": "B",
+            },
+        )
+        self.assertEqual(updated.status_code, 302)
+        with self.app.app_context():
+            student = db.session.get(Student, student_id)
+            self.assertEqual(student.id, student_id)
+            self.assertEqual(student.full_name, "Asha Updated")
+            self.assertEqual(student.department, "Engineering")
+
+        add_token = self.csrf_token(self.client.get("/admin/students"))
+        second_created = self.client.post(
+            "/admin/students",
+            data={
+                "csrf_token": add_token,
+                "usn": "XYZ999",
+                "full_name": "Second Student",
+            },
+        )
+        self.assertEqual(second_created.status_code, 302)
+        conflict_page = self.client.get(f"/admin/students/{student_id}/edit")
+        conflict_edit = self.client.post(
+            f"/admin/students/{student_id}/edit",
+            data={
+                "csrf_token": self.csrf_token(conflict_page),
+                "usn": "XYZ999",
+                "full_name": "Asha Updated",
+            },
+        )
+        self.assertEqual(conflict_edit.status_code, 400)
+        self.assertIn(
+            "A student with this USN already exists.",
+            conflict_edit.get_data(as_text=True),
+        )
+        with self.app.app_context():
+            unchanged_student = db.session.get(Student, student_id)
+            self.assertEqual(unchanged_student.usn, "ABC123")
+        delete_page = self.client.get("/admin/students")
+        delete_html = delete_page.get_data(as_text=True)
+        self.assertIn("return confirm('Delete this student record?');", delete_html)
+        delete_token = self.csrf_token(delete_page)
+        deleted = self.client.post(
+            f"/admin/students/{student_id}/delete",
+            data={"csrf_token": delete_token},
+        )
+        self.assertEqual(deleted.status_code, 302)
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(Student, student_id))
+            remaining = Student.query.one()
+            self.assertEqual(remaining.usn, "XYZ999")
+
+    def test_student_management_roles_and_navigation(self):
+        self.assertEqual(self.client.get("/admin/students").status_code, 403)
+        dashboard = self.client.get("/admin").get_data(as_text=True)
+        self.assertNotIn('href="/admin/students"', dashboard)
+        self.assertNotIn('href="/admin/staff-requests"', dashboard)
+
+        for role in (
+            Role.SUPER_ADMIN,
+            Role.COLLEGE_ADMIN,
+            Role.HOD,
+            Role.FACULTY,
+            Role.COLLEGE_STAFF,
+        ):
+            with self.subTest(role=role):
+                client = self.app.test_client()
+                email = f"student-manager-{role.value}@college.edu"
+                self.create_active_user(
+                    full_name=role.value,
+                    email=email,
+                    employee_id=f"student-manager-{role.value}",
+                    role=role,
+                )
+                self.login(client, email, "ActiveAccount123!")
+                response = client.get("/admin/students")
+                self.assertEqual(response.status_code, 200)
+                dashboard_html = client.get("/admin").get_data(as_text=True)
+                self.assertIn('href="/admin/students"', dashboard_html)
+                if role in (Role.SUPER_ADMIN, Role.COLLEGE_ADMIN):
+                    self.assertIn('href="/admin/staff-requests"', dashboard_html)
+                else:
+                    self.assertNotIn('href="/admin/staff-requests"', dashboard_html)
+
+        student_client = self.app.test_client()
+        self.create_active_user(
+            full_name="Restricted Student",
+            email="restricted-student@college.edu",
+            employee_id="restricted-student",
+            role=Role.STUDENT,
+        )
+        self.login(
+            student_client,
+            "restricted-student@college.edu",
+            "ActiveAccount123!",
+        )
+        for path, method in (
+            ("/admin/students", "GET"),
+            ("/admin/students", "POST"),
+            ("/admin/students/1/edit", "GET"),
+            ("/admin/students/1/edit", "POST"),
+            ("/admin/students/1/delete", "POST"),
+        ):
+            with self.subTest(path=path, method=method):
+                response = student_client.open(path, method=method)
+                self.assertEqual(response.status_code, 403)
+
+    def test_student_management_mutations_require_csrf(self):
+        self.create_active_user(
+            full_name="CSRF Manager",
+            email="csrf-manager@college.edu",
+            employee_id="csrf-manager-001",
+            role=Role.COLLEGE_STAFF,
+        )
+        self.login(
+            self.client,
+            "csrf-manager@college.edu",
+            "ActiveAccount123!",
+        )
+        response = self.client.post(
+            "/admin/students",
+            data={"usn": "CSRF001", "full_name": "Missing Token"},
+        )
+        self.assertEqual(response.status_code, 400)
+        with self.app.app_context():
+            self.assertEqual(Student.query.count(), 0)
