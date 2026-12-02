@@ -36,10 +36,15 @@ STUDENT_MANAGEMENT_ROLES = frozenset(
         Role.COLLEGE_STAFF,
     }
 )
-APPROVAL_ROLES = frozenset({Role.SUPER_ADMIN, Role.COLLEGE_ADMIN})
+APPROVAL_ROLES = frozenset({Role.SUPER_ADMIN})
 REQUESTABLE_ROLES = frozenset(
     {Role.FACULTY, Role.HOD, Role.COLLEGE_STAFF}
 )
+REQUESTABLE_ROLE_LABELS = {
+    Role.FACULTY: "Faculty / Teacher",
+    Role.HOD: "HOD",
+    Role.COLLEGE_STAFF: "College Staff",
+}
 
 
 def has_any_role(user: object, roles: frozenset[Role]) -> bool:

@@ -2,7 +2,7 @@ from flask_wtf import FlaskForm
 from wtforms import PasswordField, SelectField, StringField
 from wtforms.validators import DataRequired, EqualTo, Length, ValidationError
 
-from auth.permissions import REQUESTABLE_ROLES
+from auth.permissions import REQUESTABLE_ROLE_LABELS, REQUESTABLE_ROLES
 from auth.validation import is_valid_email
 
 
@@ -30,7 +30,7 @@ class StaffRequestForm(FlaskForm):
     requested_role = SelectField(
         "Requested Role",
         choices={
-            role.value: role.value.replace("_", " ").title()
+            role.value: REQUESTABLE_ROLE_LABELS[role]
             for role in sorted(REQUESTABLE_ROLES, key=lambda item: item.value)
         },
         validators=[DataRequired()],

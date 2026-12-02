@@ -50,8 +50,13 @@
                     </dl>
                     <div class="decision-actions">
                         <form method="post" action="{{ url_for('admin.approve_staff_request', request_id=staff_request.id) }}">
-                            {{ decision_form.hidden_tag() }}
-                            <button class="primary-button" type="submit">Approve</button>
+                            {% set approval_form = approval_forms[staff_request.id] %}
+                            {{ approval_form.hidden_tag() }}
+                            <div class="field role-assignment">
+                                {{ approval_form.authorized_role.label }}
+                                {{ approval_form.authorized_role() }}
+                            </div>
+                            <button class="primary-button" type="submit">Accept</button>
                         </form>
                         <form method="post" action="{{ url_for('admin.reject_staff_request', request_id=staff_request.id) }}">
                             {{ decision_form.hidden_tag() }}

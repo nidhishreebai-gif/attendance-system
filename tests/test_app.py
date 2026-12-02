@@ -102,13 +102,24 @@ class ApplicationSetupTests(unittest.TestCase):
 
     def test_existing_homepage_and_dashboard_are_preserved(self):
         home_response = self.client.get("/")
-        dashboard_response = self.client.get("/admin")
 
         self.assertEqual(home_response.status_code, 200)
         self.assertIn(
             "Welcome to Smart Attendance System",
             home_response.get_data(as_text=True),
         )
+        self.create_active_user(
+            full_name="Dashboard Staff",
+            email="dashboard-staff@college.edu",
+            employee_id="dashboard-staff-001",
+            role=Role.FACULTY,
+        )
+        self.login(
+            self.client,
+            "dashboard-staff@college.edu",
+            "ActiveAccount123!",
+        )
+        dashboard_response = self.client.get("/admin")
         self.assertEqual(dashboard_response.status_code, 200)
         self.assertIn(
             "<title>Admin Dashboard</title>",
@@ -192,9 +203,16 @@ class ApplicationSetupTests(unittest.TestCase):
             employee_id="admin-applicant",
             requested_role=Role.COLLEGE_ADMIN.value,
         )
+        super_admin_role = self.submit_staff_request(
+            self.client,
+            email="super-admin-applicant@college.edu",
+            employee_id="super-admin-applicant",
+            requested_role=Role.SUPER_ADMIN.value,
+        )
         self.assertEqual(duplicate_email.status_code, 409)
         self.assertEqual(duplicate_employee.status_code, 409)
         self.assertEqual(privileged_role.status_code, 200)
+        self.assertEqual(super_admin_role.status_code, 200)
         with self.app.app_context():
             self.assertEqual(User.query.count(), 1)
             self.assertEqual(StaffRequest.query.count(), 1)
@@ -207,6 +225,8 @@ class ApplicationSetupTests(unittest.TestCase):
             "StaffPassword123!",
         )
         self.assertEqual(pending_login.status_code, 200)
+        self.assertEqual(self.client.get("/admin").status_code, 302)
+        self.assertEqual(self.client.get("/admin/students").status_code, 403)
         with self.client.session_transaction() as session:
             self.assertNotIn("_user_id", session)
 
@@ -261,14 +281,32 @@ class ApplicationSetupTests(unittest.TestCase):
             review_page.get_data(as_text=True),
         )
         approval_token = self.csrf_token(review_page)
+        self.assertIn("Faculty / Teacher", review_page.get_data(as_text=True))
 
         with self.app.app_context():
             applicant = User.query.filter_by(email="faculty@college.edu").one()
             approval_request_id = applicant.staff_request.id
 
+        unauthorized_role = self.client.post(
+            f"/admin/staff-requests/{approval_request_id}/approve",
+            data={
+                "csrf_token": approval_token,
+                "authorized_role": Role.SUPER_ADMIN.value,
+            },
+        )
+        self.assertEqual(unauthorized_role.status_code, 400)
+        with self.app.app_context():
+            self.assertEqual(
+                db.session.get(StaffRequest, approval_request_id).status,
+                RequestStatus.PENDING.value,
+            )
+
         approval = self.client.post(
             f"/admin/staff-requests/{approval_request_id}/approve",
-            data={"csrf_token": approval_token},
+            data={
+                "csrf_token": approval_token,
+                "authorized_role": Role.HOD.value,
+            },
         )
         self.assertEqual(approval.status_code, 302)
 
@@ -278,7 +316,7 @@ class ApplicationSetupTests(unittest.TestCase):
             admin = User.query.filter_by(email="admin@college.edu").one()
             self.assertTrue(applicant.is_active)
             self.assertEqual(applicant.status, AccountStatus.ACTIVE.value)
-            self.assertEqual(applicant.role, Role.FACULTY.value)
+            self.assertEqual(applicant.role, Role.HOD.value)
             self.assertEqual(
                 approved_request.status,
                 RequestStatus.APPROVED.value,
@@ -297,6 +335,7 @@ class ApplicationSetupTests(unittest.TestCase):
             approved_client.get("/admin/students").status_code,
             200,
         )
+        self.assertEqual(approved_client.get("/admin").status_code, 200)
         self.assertEqual(
             approved_client.get("/admin/staff-requests").status_code,
             403,
@@ -347,6 +386,8 @@ class ApplicationSetupTests(unittest.TestCase):
             "StaffPassword456!",
         )
         self.assertEqual(rejected_login.status_code, 200)
+        self.assertEqual(rejected_client.get("/admin").status_code, 302)
+        self.assertEqual(rejected_client.get("/admin/students").status_code, 403)
         with rejected_client.session_transaction() as session:
             self.assertNotIn("_user_id", session)
 
@@ -356,6 +397,9 @@ class ApplicationSetupTests(unittest.TestCase):
         anonymous_response = self.client.get("/admin/staff-requests")
         self.assertEqual(anonymous_response.status_code, 302)
         self.assertIn("/auth/login", anonymous_response.headers["Location"])
+        anonymous_dashboard = self.client.get("/admin")
+        self.assertEqual(anonymous_dashboard.status_code, 302)
+        self.assertIn("/auth/login", anonymous_dashboard.headers["Location"])
         self.assertEqual(self.client.get("/admin/students").status_code, 403)
 
         student_id = self.create_active_user(
@@ -375,6 +419,7 @@ class ApplicationSetupTests(unittest.TestCase):
             student_client.get("/admin/staff-requests").status_code,
             403,
         )
+        self.assertEqual(student_client.get("/admin").status_code, 403)
         for path in (
             "/admin/students",
             "/admin/students/api/records",
@@ -401,16 +446,11 @@ class ApplicationSetupTests(unittest.TestCase):
                 db.session.get(User, student_id).role,
                 Role.STUDENT.value,
             )
-        self.assertNotIn(
-            'href="/admin/students"',
-            student_client.get("/admin").get_data(as_text=True),
-        )
-
         self_admin_id = self.create_active_user(
-            full_name="Applicant Administrator",
+            full_name="Main Account Applicant",
             email="self-approver@college.edu",
             employee_id="self-001",
-            role=Role.COLLEGE_ADMIN,
+            role=Role.SUPER_ADMIN,
         )
         with self.app.app_context():
             self_admin = db.session.get(User, self_admin_id)
@@ -429,10 +469,15 @@ class ApplicationSetupTests(unittest.TestCase):
             "self-approver@college.edu",
             "ActiveAccount123!",
         )
-        self_admin_csrf = self.form_token(self_admin_client, "/auth/login")
+        self_admin_csrf = self.csrf_token(
+            self_admin_client.get("/admin/staff-requests")
+        )
         self_approval = self_admin_client.post(
             f"/admin/staff-requests/{self_request_id}/approve",
-            data={"csrf_token": self_admin_csrf},
+            data={
+                "csrf_token": self_admin_csrf,
+                "authorized_role": Role.FACULTY.value,
+            },
         )
         self.assertEqual(self_approval.status_code, 403)
         with self.app.app_context():
@@ -441,26 +486,55 @@ class ApplicationSetupTests(unittest.TestCase):
                 RequestStatus.PENDING.value,
             )
 
-    def test_only_super_admin_and_college_admin_can_review(self):
+    def test_only_main_account_can_review(self):
+        self.submit_staff_request(self.client)
+        with self.app.app_context():
+            request_id = User.query.filter_by(
+                email="faculty@college.edu"
+            ).one().staff_request.id
+
         for role, expected_status in (
             (Role.SUPER_ADMIN, 200),
-            (Role.COLLEGE_ADMIN, 200),
+            (Role.COLLEGE_ADMIN, 403),
             (Role.HOD, 403),
             (Role.FACULTY, 403),
             (Role.COLLEGE_STAFF, 403),
         ):
             with self.subTest(role=role):
                 client = self.app.test_client()
-                email = f"{role.value}@college.edu"
+                email = f"review-{role.value}@college.edu"
                 self.create_active_user(
                     full_name=role.value,
                     email=email,
-                    employee_id=f"{role.value}-id",
+                    employee_id=f"review-{role.value}-id",
                     role=role,
                 )
                 self.login(client, email, "ActiveAccount123!")
                 response = client.get("/admin/staff-requests")
                 self.assertEqual(response.status_code, expected_status)
+                if role is Role.COLLEGE_ADMIN:
+                    csrf_token = self.form_token(client, "/auth/login")
+                    for decision, decision_data in (
+                        (
+                            "approve",
+                            {"authorized_role": Role.FACULTY.value},
+                        ),
+                        ("reject", {}),
+                    ):
+                        with self.subTest(decision=decision):
+                            denied = client.post(
+                                f"/admin/staff-requests/{request_id}/{decision}",
+                                data={"csrf_token": csrf_token, **decision_data},
+                            )
+                            self.assertEqual(denied.status_code, 403)
+                            with self.app.app_context():
+                                self.assertEqual(
+                                    db.session.get(
+                                        StaffRequest,
+                                        request_id,
+                                    ).status,
+                                    RequestStatus.PENDING.value,
+                                )
 
     def test_student_management_crud_search_and_duplicate_usn(self):
         self.create_active_user(
@@ -583,9 +657,8 @@ class ApplicationSetupTests(unittest.TestCase):
 
     def test_student_management_roles_and_navigation(self):
         self.assertEqual(self.client.get("/admin/students").status_code, 403)
-        dashboard = self.client.get("/admin").get_data(as_text=True)
-        self.assertNotIn('href="/admin/students"', dashboard)
-        self.assertNotIn('href="/admin/staff-requests"', dashboard)
+        dashboard_response = self.client.get("/admin")
+        self.assertEqual(dashboard_response.status_code, 302)
 
         for role in (
             Role.SUPER_ADMIN,
@@ -608,7 +681,7 @@ class ApplicationSetupTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 dashboard_html = client.get("/admin").get_data(as_text=True)
                 self.assertIn('href="/admin/students"', dashboard_html)
-                if role in (Role.SUPER_ADMIN, Role.COLLEGE_ADMIN):
+                if role is Role.SUPER_ADMIN:
                     self.assertIn('href="/admin/staff-requests"', dashboard_html)
                 else:
                     self.assertNotIn('href="/admin/staff-requests"', dashboard_html)
@@ -625,6 +698,7 @@ class ApplicationSetupTests(unittest.TestCase):
             "restricted-student@college.edu",
             "ActiveAccount123!",
         )
+        self.assertEqual(student_client.get("/admin").status_code, 403)
         for path, method in (
             ("/admin/students", "GET"),
             ("/admin/students", "POST"),

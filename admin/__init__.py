@@ -13,7 +13,12 @@ from flask_login import current_user
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
-from admin.forms import StaffDecisionForm, StudentDeleteForm, StudentForm
+from admin.forms import (
+    StaffApprovalForm,
+    StaffDecisionForm,
+    StudentDeleteForm,
+    StudentForm,
+)
 from auth.permissions import (
     APPROVAL_ROLES,
     REQUESTABLE_ROLES,
@@ -37,6 +42,7 @@ student_management_bp = Blueprint(
 
 
 @admin_bp.get("")
+@roles_required(*STUDENT_MANAGEMENT_ROLES)
 def dashboard():
     return render_template("admin/dashboard.html")
 
@@ -165,11 +171,21 @@ def staff_requests():
         pending_requests=pending_requests,
         reviewed_requests=reviewed_requests,
         decision_form=StaffDecisionForm(),
+        approval_forms={
+            staff_request.id: StaffApprovalForm(
+                data={"authorized_role": staff_request.requested_role}
+            )
+            for staff_request in pending_requests
+        },
     )
 
 
 def _review_request(request_id: int, decision: RequestStatus):
-    form = StaffDecisionForm()
+    form = (
+        StaffApprovalForm()
+        if decision is RequestStatus.APPROVED
+        else StaffDecisionForm()
+    )
     if not form.validate_on_submit():
         abort(400)
 
@@ -188,15 +204,23 @@ def _review_request(request_id: int, decision: RequestStatus):
     if applicant_role not in REQUESTABLE_ROLES:
         abort(409)
 
+    if decision is RequestStatus.APPROVED:
+        try:
+            approved_role = Role(form.authorized_role.data)
+        except (TypeError, ValueError):
+            abort(400)
+        if approved_role not in REQUESTABLE_ROLES:
+            abort(400)
+
     staff_request.status = decision.value
     staff_request.reviewed_by_id = current_user.id
     staff_request.reviewed_at = datetime.now(timezone.utc)
 
     if decision is RequestStatus.APPROVED:
-        staff_request.applicant.role = applicant_role.value
+        staff_request.applicant.role = approved_role.value
         staff_request.applicant.status = AccountStatus.ACTIVE.value
         staff_request.applicant.is_active = True
-        flash("The staff account request was approved.", "success")
+        flash("The staff account request was accepted.", "success")
     else:
         staff_request.applicant.status = AccountStatus.REJECTED.value
         staff_request.applicant.is_active = False

@@ -1,10 +1,31 @@
 from flask_wtf import FlaskForm
-from wtforms import StringField
-from wtforms.validators import DataRequired, Length, Optional, ValidationError
+from wtforms import SelectField, StringField
+from wtforms.validators import (
+    DataRequired,
+    Length,
+    Optional,
+    ValidationError,
+)
 
+from auth.permissions import REQUESTABLE_ROLE_LABELS, REQUESTABLE_ROLES
 from auth.validation import is_valid_email
 from extensions import db
 from models import Student
+
+
+class StaffDecisionForm(FlaskForm):
+    pass
+
+
+class StaffApprovalForm(StaffDecisionForm):
+    authorized_role = SelectField(
+        "Approved Role",
+        choices={
+            role.value: REQUESTABLE_ROLE_LABELS[role]
+            for role in sorted(REQUESTABLE_ROLES, key=lambda item: item.value)
+        },
+        validators=[DataRequired()],
+    )
 
 
 class StudentForm(FlaskForm):
@@ -60,10 +81,6 @@ class StudentForm(FlaskForm):
     def validate_email(self, field):
         if field.data and not is_valid_email(field.data):
             raise ValidationError("Enter a valid email address.")
-
-
-class StaffDecisionForm(FlaskForm):
-    pass
 
 
 class StudentDeleteForm(FlaskForm):
